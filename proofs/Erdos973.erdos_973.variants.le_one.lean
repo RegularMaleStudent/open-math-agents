@@ -3,7 +3,9 @@ import FormalConjectures.ErdosProblems.«973»
 /- Formalization of the known unit-disc construction for Erdős problem 973.
 For large n, a corrected Taylor polynomial forces the middle power sums to vanish.
 The remaining two sums are controlled by a scalar exponential estimate.
-The finite range uses a separate unit-disc construction and continuity.
+The finite range uses a separate unit-disc construction and continuity. The
+large- and small-degree lemmas are composed directly, adapting the merged Lean
+proof with blob 2d02f7d75ffbddb2a9d09dc37483c26d6ef8ef8d.
 -/
 
 open Polynomial Finset
@@ -585,62 +587,25 @@ lemma finite_witness (n : ℕ) (hn : 2 ≤ n) :
 
 end OMA.DiskFinite
 
-namespace OMA.R_Erdos973_erdos_973_variants_le_one_R1
-
-open Finset Filter
+open Filter
 open scoped Topology
 
--- The reversed truncated exponential, corrected in degree n to have a root
--- at 1, gives these power sums by Newton's identities.
-def H1 : Prop :=
-  ∀ (n : ℕ), 2 ≤ n → ∀ a : ℝ,
-    let t := ∑ j ∈ range (n + 1), (-a) ^ j / (j.factorial : ℝ)
-    ∃ z : ℕ → ℂ, (∃ r ∈ Icc 1 n, z r = 1) ∧
-      (∀ k ∈ Ico 2 n, ∑ i ∈ Icc 1 n, z i ^ k = 0) ∧
-      (∑ i ∈ Icc 1 n, z i ^ n) = (((n : ℝ) * t : ℝ) : ℂ) ∧
-      (∑ i ∈ Icc 1 n, z i ^ (n + 1)) =
-        ((((n : ℝ) + 1) * a * t + (-a) ^ (n + 1) / (n.factorial : ℝ) : ℝ) : ℂ)
-
--- This is a scalar Taylor remainder estimate. It does not quantify over roots.
-def H2 : Prop :=
-  ∀ n : ℕ, 64 ≤ n →
-    let a := (n : ℝ) / 5
-    let t := ∑ j ∈ range (n + 1), (-a) ^ j / (j.factorial : ℝ)
-    |(n : ℝ) * t| < (101 / 100 : ℝ) ^ (-(n : ℝ)) ∧
-      |((n : ℝ) + 1) * a * t + (-a) ^ (n + 1) / (n.factorial : ℝ)| <
-        (101 / 100 : ℝ) ^ (-(n : ℝ))
-
--- The initial range requires only a qualitative bound for each power sum.
-def H3 : Prop :=
-  ∀ n ∈ Ico 2 64, ∃ z : ℕ → ℂ,
-    z 1 = 1 ∧ (∀ i ∈ Icc 1 n, ‖z i‖ ≤ 1) ∧
-      ∀ k ∈ Icc 2 (n + 1), ‖∑ i ∈ Icc 1 n, z i ^ k‖ < 1
-
 -- Continuity at 1 and finiteness make the exponential base uniform.
-lemma finite_uniform (h : H3) :
+private lemma finite_uniform :
     ∃ c : ℝ, 1 < c ∧ ∀ n ∈ Ico 2 64, ∃ z : ℕ → ℂ,
       z 1 = 1 ∧ (∀ i ∈ Icc 1 n, ‖z i‖ ≤ 1) ∧
         ∀ k ∈ Icc 2 (n + 1), ‖∑ i ∈ Icc 1 n, z i ^ k‖ < c ^ (-(n : ℝ)) := by
-  have he : ∀ᶠ c : ℝ in 𝓝[>] (1 : ℝ), ∀ n ∈ Ico 2 64, ∃ z : ℕ → ℂ,
-      z 1 = 1 ∧ (∀ i ∈ Icc 1 n, ‖z i‖ ≤ 1) ∧
-        ∀ k ∈ Icc 2 (n + 1), ‖∑ i ∈ Icc 1 n, z i ^ k‖ < c ^ (-(n : ℝ)) := by
-    apply (eventually_all_finset _).2
-    intro n hn
-    obtain ⟨z, hz, hdisk, hs⟩ := h n hn
-    have hpow : ∀ᶠ c : ℝ in 𝓝[>] (1 : ℝ), ∀ k ∈ Icc 2 (n + 1),
-        ‖∑ i ∈ Icc 1 n, z i ^ k‖ < c ^ (-(n : ℝ)) := by
-      apply (eventually_all_finset _).2
-      intro k hk
-      have hlim := Real.continuousAt_rpow_const 1 (-(n : ℝ)) (Or.inl one_ne_zero)
-      have hlt : ‖∑ i ∈ Icc 1 n, z i ^ k‖ < (1 : ℝ) ^ (-(n : ℝ)) := by
-        simpa using hs k hk
-      exact hlim.continuousWithinAt.tendsto.eventually (lt_mem_nhds hlt)
-    filter_upwards [hpow] with c hc
-    exact ⟨z, hz, hdisk, hc⟩
-  have hgt : ∀ᶠ c : ℝ in 𝓝[>] (1 : ℝ), 1 < c := self_mem_nhdsWithin
-  exact (hgt.and he).exists
+  refine Filter.Eventually.exists (Filter.Eventually.and (f := 𝓝[>] (1 : ℝ)) self_mem_nhdsWithin ?_)
+  apply (eventually_all_finset _).2
+  intro n hn
+  obtain ⟨z, hz, hdisk, hs⟩ := OMA.DiskFinite.finite_witness n (mem_Ico.mp hn).1
+  refine ((eventually_all_finset (Icc 2 (n + 1))).2 fun k hk => ?_).mono
+    fun _ hc => ⟨z, hz, hdisk, hc⟩
+  exact (Real.continuousAt_rpow_const 1 (-(n : ℝ)) (Or.inl one_ne_zero)).continuousWithinAt.tendsto.eventually
+    (lt_mem_nhds (by simpa using hs k hk))
 
-lemma put_largest_first (n : ℕ) (hn : 2 ≤ n) (z : ℕ → ℂ)
+
+private lemma put_largest_first (n : ℕ) (hn : 2 ≤ n) (z : ℕ → ℂ)
     (hroot : ∃ r ∈ Icc 1 n, z r = 1) :
     ∃ y : ℕ → ℂ, 1 ≤ ‖y 1‖ ∧ (∀ i ∈ Icc 1 n, ‖y i‖ ≤ ‖y 1‖) ∧
       ∀ k : ℕ, (∑ i ∈ Icc 1 n, y i ^ k) = ∑ i ∈ Icc 1 n, z i ^ k := by
@@ -649,13 +614,8 @@ lemma put_largest_first (n : ℕ) (hn : 2 ≤ n) (z : ℕ → ℂ)
   obtain ⟨j, hj, hm⟩ := exists_max_image (Icc 1 n) (fun i => ‖z i‖) ⟨1, hone⟩
   have hmem : ∀ i, i ∈ Icc 1 n ↔ Equiv.swap 1 j i ∈ Icc 1 n := by
     intro i
-    by_cases h : i = 1
-    · subst i
-      simp [hone, hj]
-    by_cases h' : i = j
-    · subst i
-      simp [hone, hj]
-    rw [Equiv.swap_apply_of_ne_of_ne h h']
+    rw [Equiv.swap_apply_def]
+    split_ifs <;> simp_all
   refine ⟨fun i => z (Equiv.swap 1 j i), ?_, ?_, ?_⟩
   · simpa [hroot] using hm r hr
   · intro i hi
@@ -663,14 +623,13 @@ lemma put_largest_first (n : ℕ) (hn : 2 ≤ n) (z : ℕ → ℂ)
   · intro k
     exact Finset.sum_equiv (Equiv.swap 1 j) hmem (fun _ _ => rfl)
 
-lemma normalize_sum_le (n k : ℕ) (z : ℕ → ℂ) (hz : 1 ≤ ‖z 1‖) :
+private lemma normalize_sum_le (n k : ℕ) (z : ℕ → ℂ) (hz : 1 ≤ ‖z 1‖) :
     ‖∑ i ∈ Icc 1 n, (z i / z 1) ^ k‖ ≤ ‖∑ i ∈ Icc 1 n, z i ^ k‖ := by
   simp only [div_pow, ← Finset.sum_div, norm_div, norm_pow]
   exact div_le_self (norm_nonneg _) (one_le_pow₀ hz)
 
-theorem main : H1 → H2 → H3 → type_of% @Erdos973.erdos_973.variants.le_one := by
-  intro h1 h2 h3
-  obtain ⟨c, hc, hsmall⟩ := finite_uniform h3
+theorem OMA.solution : type_of% @Erdos973.erdos_973.variants.le_one := by
+  obtain ⟨c, hc, hsmall⟩ := finite_uniform
   let b : ℝ := 101 / 100
   have hb : 1 < b := by norm_num [b]
   have hmin : 1 < min c b := lt_min hc hb
@@ -679,9 +638,9 @@ theorem main : H1 → H2 → H3 → type_of% @Erdos973.erdos_973.variants.le_one
   have hneg : -(n : ℝ) ≤ 0 := neg_nonpos.mpr (Nat.cast_nonneg n)
   have hpos : 0 < min c b := zero_lt_one.trans hmin
   by_cases hlarge : 64 ≤ n
-  · obtain ⟨w, hw, hzero, hlast, hnext⟩ := h1 n hn ((n : ℝ) / 5)
+  · obtain ⟨w, hw, hzero, hlast, hnext⟩ := OMA973.raw_exp_moments n hn ((n : ℝ) / 5)
     obtain ⟨z, hz, hmax, hsum⟩ := put_largest_first n hn w hw
-    obtain ⟨en, enext⟩ := h2 n hlarge
+    obtain ⟨en, enext⟩ := OMA.Erdos973Bounds.erdos973_large_bounds n hlarge
     have hzpos : 0 < ‖z 1‖ := zero_lt_one.trans_le hz
     have hne : z 1 ≠ 0 := norm_pos_iff.mp hzpos
     refine ⟨fun i => z i / z 1, div_self hne, ?_, ?_⟩
@@ -707,12 +666,3 @@ theorem main : H1 → H2 → H3 → type_of% @Erdos973.erdos_973.variants.le_one
   · obtain ⟨z, hz, hdisk, hs⟩ := hsmall n (mem_Ico.mpr ⟨hn, by omega⟩)
     exact ⟨z, hz, hdisk, fun k hk => (hs k hk).trans_le
       (Real.rpow_le_rpow_of_nonpos hpos (min_le_left c b) hneg)⟩
-
-end OMA.R_Erdos973_erdos_973_variants_le_one_R1
-
-theorem OMA.solution : type_of% @Erdos973.erdos_973.variants.le_one := by
-  apply OMA.R_Erdos973_erdos_973_variants_le_one_R1.main
-  · exact OMA973.raw_exp_moments
-  · exact OMA.Erdos973Bounds.erdos973_large_bounds
-  · intro n hn
-    exact OMA.DiskFinite.finite_witness n (Finset.mem_Ico.mp hn).1
